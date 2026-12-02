@@ -6,22 +6,33 @@ __pycache__/
 .Python
 build/
 dist/
+dist_installer/
 *.egg-info/
 .venv/
 venv/
 env/
 
-# Конфиги с ключами
+# Локальные настройки и ключи (создаются автоматически)
 config.json
+config.json.tmp
+.env
 
-# Логи и кеши
+# Логи, кеш, отчёты
 logs/
 reports/
+cache/
 current_patch.json
+dota_coach.lock
 matchup_cache.json
+*.bak
+*.bak.*
+
 
 # Картинки (скачиваются автоматически)
 images/
+
+# Сборка
+*.spec
 
 # IDE
 .vscode/

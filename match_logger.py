@@ -1,8 +1,9 @@
 from datetime import datetime
-from pathlib import Path
 
-LOGS_DIR = Path("logs")
-LOGS_DIR.mkdir(exist_ok=True)
+import paths
+
+LOGS_DIR = paths.LOGS_DIR
+paths.ensure_dirs()
 
 _session_file = None
 _last_event = {}

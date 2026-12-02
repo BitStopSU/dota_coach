@@ -202,7 +202,7 @@ HERO_BUILDS = {
             ("item_assault",       "Assault Cuirass",1740, 58.0),
         ],
     },
-    "npc_dota_hero_underlord": {
+    "npc_dota_hero_abyssal_underlord": {
         "role": "offlane",
         "build": [
             ("item_arcane_boots",  "Arcane Boots",   420,  55.0),
@@ -211,7 +211,7 @@ HERO_BUILDS = {
             ("item_greaves",       "Guardian Greaves",1800, 58.0),
         ],
     },
-    "npc_dota_hero_timbersaw": {
+    "npc_dota_hero_shredder": {
         "role": "offlane",
         "build": [
             ("item_arcane_boots",  "Arcane Boots",   420,  55.0),
@@ -294,7 +294,7 @@ HERO_BUILDS = {
             ("item_force_staff",   "Force Staff",   1260,  56.0),
         ],
     },
-    "npc_dota_hero_io": {
+    "npc_dota_hero_wisp": {
         "role": "hard_support",
         "build": [
             ("item_arcane_boots",  "Arcane Boots",   540,  56.0),

@@ -3,6 +3,7 @@
 Легко расширяется на Gemini или Ollama.
 """
 
+import online_mode
 import settings
 
 # OpenAI-совместимый SDK
@@ -34,8 +35,8 @@ def _get_client():
 
     if not api_key:
         raise RuntimeError(
-            "Не задан API-ключ DeepSeek. Открой config.json и вставь "
-            "ключ в поле ai.deepseek_api_key"
+            "Не задан ключ DeepSeek. Открой меню (Del) → «ИИ-анализ» и вставь ключ, "
+            "либо задай переменную окружения DEEPSEEK_API_KEY."
         )
 
     # Если клиент уже создан с тем же ключом — переиспользуем
@@ -52,6 +53,9 @@ def ask(prompt, system=None, max_tokens=1500, temperature=0.7):
     Отправить промпт в LLM и получить ответ.
     Возвращает строку ответа.
     """
+    if not online_mode.network_enabled():
+        return "❌ Офлайн-режим: ИИ-анализ недоступен. Отключи офлайн в меню."
+
     cfg = settings.load()
     ai = cfg.get("ai", {})
     model = ai.get("deepseek_model", "deepseek-chat")

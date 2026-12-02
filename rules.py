@@ -1,4 +1,8 @@
-import requests
+import threading
+
+import api_client
+import data_files
+import online_mode
 from starting_items import get_starting_items
 import item_timings
 import enemy_analyzer
@@ -59,21 +63,32 @@ EARLY_GAME_ITEMS = {
 }
 
 
+HEROES_URL = (
+    "https://raw.githubusercontent.com/odota/dotaconstants/master/build/heroes.json"
+)
+
+
 def load_hero_lookup():
+    """raw имя героя -> локализованное. Сначала встроенные данные, потом сеть."""
     global _HERO_LOOKUP
     if _HERO_LOOKUP:
         return _HERO_LOOKUP
-    try:
-        resp = requests.get(
-            "https://raw.githubusercontent.com/odota/dotaconstants/master/build/heroes.json",
-            timeout=10
-        )
-        heroes = resp.json()
-        for k, v in heroes.items():
+
+    heroes = data_files.heroes()
+    if not heroes and online_mode.network_enabled():
+        heroes, _ = api_client.get_json(HEROES_URL, ttl=24 * 60 * 60, timeout=8)
+
+    for _, v in (heroes or {}).items():
+        try:
             _HERO_LOOKUP[v["name"]] = v["localized_name"]
-    except Exception as e:
-        print(f"[heroes] ошибка загрузки: {e}")
+        except Exception:
+            continue
     return _HERO_LOOKUP
+
+
+def prefetch():
+    """Заранее загрузить справочник героев, чтобы не ждать в матче."""
+    threading.Thread(target=load_hero_lookup, daemon=True).start()
 
 
 def format_hero_name(raw):
@@ -103,10 +118,13 @@ def get_all_items(state):
     return names
 
 
-def analyze_grouped(state):
+def analyze_grouped(state, side_effects=True):
     """
     Вернуть подсказки, разделённые по категориям:
     {"timings": [...], "threats": [...], "general": [...], "pre_game": [...]}
+
+    ``side_effects=False`` используется сервером: озвучка и логи остаются
+    на игровом ПК.
     """
     result = {
         "timings": [],
@@ -245,11 +263,11 @@ def analyze_grouped(state):
     # ═══════════════════════════════════════════════════
     if clock > 120:
         try:
-            comp_tips = enemy_analyzer.analyze_enemy_components(state)
+            comp_tips = enemy_analyzer.get_enemy_build_analysis(state)
             for c in comp_tips:
                 result["threats"].append(f"📦 {c}")
         except Exception as ex:
-            print(f"[rules] ошибка анализа компонентов: {ex}")
+            print(f"[rules] ошибка анализа сборок врага: {ex}")
 
     # ═══════════════════════════════════════════════════
     #  ОБЩИЕ СОВЕТЫ
@@ -258,29 +276,40 @@ def analyze_grouped(state):
     max_hp = hero.get("max_health", 1) or 1
     hp_pct = (hp / max_hp * 100) if max_hp else 100
 
-    if 0 <= minutes <= 1 and clock > 0:
-        result["general"].append("Беги на руну")
-        match_logger.log("EVENT", "Старт игры", cooldown=300)
+    if side_effects:
+        if 0 <= minutes <= 1 and clock > 0:
+            result["general"].append("Беги на руну")
+            match_logger.log("EVENT", "Старт игры", cooldown=300)
 
-    if minutes >= 10 and hp_pct < 30:
-        result["general"].append("Мало HP, отойди")
-        _tts.say("Мало здоровья", key="low_hp", cooldown=60)
+        if minutes >= 10 and hp_pct < 30:
+            result["general"].append("Мало HP, отойди")
+            _tts.say("Мало здоровья", key="low_hp", cooldown=60)
 
-    if is_support and not has_ward and 0 <= minutes < 10:
-        result["general"].append("Купи варды")
+        if is_support and not has_ward and 0 <= minutes < 10:
+            result["general"].append("Купи варды")
 
-    if 300 <= clock <= 360:
-        result["general"].append("Рошан может появиться")
-        _tts.say("Рошан", key="roshan", cooldown=120)
+        if 300 <= clock <= 360:
+            result["general"].append("Рошан может появиться")
+            _tts.say("Рошан", key="roshan", cooldown=120)
 
-    for tip in result["timings"]:
-        if isinstance(tip, dict) and "СЕЙЧАС" in tip.get("text", ""):
-            _tts.say(
-                tip["text"].replace("⚡ ", "").replace(": ТАЙМИНГ!", ""),
-                key=f"timing_{tip.get('icon', '')}",
-                cooldown=60,
-            )
-            break
+        for tip in result["timings"]:
+            if isinstance(tip, dict) and "СЕЙЧАС" in tip.get("text", ""):
+                _tts.say(
+                    tip["text"].replace("⚡ ", "").replace(": ТАЙМИНГ!", ""),
+                    key=f"timing_{tip.get('icon', '')}",
+                    cooldown=60,
+                )
+                break
+    else:
+        # На сервере советы те же, но без TTS и локальных логов.
+        if 0 <= minutes <= 1 and clock > 0:
+            result["general"].append("Беги на руну")
+        if minutes >= 10 and hp_pct < 30:
+            result["general"].append("Мало HP, отойди")
+        if is_support and not has_ward and 0 <= minutes < 10:
+            result["general"].append("Купи варды")
+        if 300 <= clock <= 360:
+            result["general"].append("Рошан может появиться")
 
     return result
 

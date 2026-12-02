@@ -1,6 +1,6 @@
-flask
-requests
-PyQt5
-pyttsx3
-keyboard
-openai
+flask>=3.0
+requests>=2.31
+PyQt5>=5.15.10
+pyttsx3>=2.90
+keyboard>=0.13.5
+openai>=1.30

@@ -1,9 +1,15 @@
-import requests
+import threading
+
+import api_client
+import data_files
 import hero_builds
+import online_mode
 import purchase_log
 
 _timings_cache = {}
 _hero_id_cache = {}
+_pending = set()
+_pending_lock = threading.Lock()
 
 
 # ─────────────────────────────────────────────────────────
@@ -93,61 +99,89 @@ UPGRADES = {
 }
 
 
+HEROES_URL = (
+    "https://raw.githubusercontent.com/odota/dotaconstants/master/build/heroes.json"
+)
+SCENARIOS_URL = "https://api.opendota.com/api/scenarios/itemTimings"
+#: Статистика таймингов меняется медленно — сутки кеша достаточно.
+TIMINGS_TTL = 24 * 60 * 60
+
+
 def load_hero_ids():
+    """id по имени героя. Сначала встроенный справочник, потом сеть."""
     global _hero_id_cache
     if _hero_id_cache:
         return _hero_id_cache
-    try:
-        resp = requests.get(
-            "https://raw.githubusercontent.com/odota/dotaconstants/master/build/heroes.json",
-            timeout=10
-        )
-        heroes = resp.json()
-        for hid, data in heroes.items():
+
+    heroes = data_files.heroes()
+    if not heroes and online_mode.network_enabled():
+        heroes, _ = api_client.get_json(HEROES_URL, ttl=24 * 60 * 60, timeout=8)
+
+    for hid, data in (heroes or {}).items():
+        try:
             _hero_id_cache[data["name"]] = int(hid)
-    except Exception as e:
-        print(f"[timings] ошибка загрузки ID героев: {e}")
+        except Exception:
+            continue
     return _hero_id_cache
 
 
 def get_item_timing_remote(hero_name, item_name):
+    """Неблокирующий доступ к статистике OpenDota.
+
+    Первый вызов запускает загрузку в фоне и возвращает None; на следующем
+    тике данные уже будут в кеше. Так оверлей не замирает на сети.
+    """
     cache_key = (hero_name, item_name, "remote")
     if cache_key in _timings_cache:
         return _timings_cache[cache_key]
 
-    hero_ids = load_hero_ids()
-    hero_id = hero_ids.get(hero_name)
-    if not hero_id:
-        _timings_cache[cache_key] = None
-        return None
+    with _pending_lock:
+        if cache_key in _pending:
+            return None
+        _pending.add(cache_key)
 
-    item_key = item_name.replace("item_", "")
-    url = "https://api.opendota.com/api/scenarios/itemTimings"
-    params = {"hero_id": hero_id, "item": item_key}
+    threading.Thread(
+        target=_load_remote_timing,
+        args=(hero_name, item_name, cache_key),
+        daemon=True,
+    ).start()
+    return None
 
+
+def _load_remote_timing(hero_name, item_name, cache_key):
     try:
-        resp = requests.get(url, params=params, timeout=10)
-        if resp.status_code == 200:
-            data = resp.json()
-            if data:
-                total_time = sum(d.get("time", 0) for d in data)
-                total_games = sum(d.get("games", 0) for d in data)
-                total_wins = sum(d.get("wins", 0) for d in data)
-                if total_games == 0:
-                    _timings_cache[cache_key] = None
-                    return None
-                result = {
+        hero_ids = load_hero_ids()
+        hero_id = hero_ids.get(hero_name)
+        if not hero_id:
+            _timings_cache[cache_key] = None
+            return
+
+        params = {
+            "hero_id": hero_id,
+            "item": item_name.replace("item_", ""),
+        }
+        data, meta = api_client.get_json(
+            SCENARIOS_URL, params=params, ttl=TIMINGS_TTL, timeout=6
+        )
+        if data:
+            total_time = sum(d.get("time", 0) for d in data if isinstance(d, dict))
+            total_games = sum(d.get("games", 0) for d in data if isinstance(d, dict))
+            total_wins = sum(d.get("wins", 0) for d in data if isinstance(d, dict))
+            if total_games:
+                _timings_cache[cache_key] = {
                     "avg_time": total_time / total_games,
                     "winrate": total_wins / total_games * 100,
                     "games": total_games,
+                    "stale": bool(meta.get("stale")),
                 }
-                _timings_cache[cache_key] = result
-                return result
+                return
     except Exception as e:
         print(f"[timings] ошибка OpenDota: {e}")
+    finally:
+        with _pending_lock:
+            _pending.discard(cache_key)
 
     _timings_cache[cache_key] = None
-    return None
 
 
 def format_time(seconds):

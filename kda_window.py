@@ -91,7 +91,7 @@ class KDAWindow(QWidget):
         )
 
     def refresh(self):
-        state = gsi_server.get_state()
+        state = gsi_server.get_state(max_age=10)
         if not state:
             return
 

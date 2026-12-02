@@ -1,7 +1,19 @@
-import json
-from pathlib import Path
+"""Загрузка и сохранение config.json.
 
-CONFIG_PATH = Path("config.json")
+Файл создаётся автоматически при первом запуске, поэтому пользователю не
+нужно ничего настраивать вручную. Ключ DeepSeek сюда больше не вшит: его
+можно задать в меню программы или переменной окружения DEEPSEEK_API_KEY.
+"""
+
+from __future__ import annotations
+
+import copy
+import json
+import os
+
+import paths
+
+CONFIG_PATH = paths.CONFIG_PATH
 
 DEFAULTS = {
     "overlay": {
@@ -46,9 +58,31 @@ DEFAULTS = {
         "kda_key": "f7",
         "analysis_key": "f8",
     },
+    "gsi": {
+        "port": 3000,
+        "token": "",
+        "autoconfigure": True,
+    },
+    "app": {
+        "first_run": True,
+        "check_patch_on_start": True,
+        # Патч, под который актуальны захардкоженные билды/закупы.
+        "data_patch": "7.41f",
+        # true — только встроенные справочники и локальный кеш (без сети).
+        # false — программа сама ходит в OpenDota/Valve (сервер не нужен).
+        "offline": False,
+    },
+    "server": {
+        "mode": "local",  # local | remote
+        "url": "",
+        "token": "",
+        "full_match": False,
+        "fallback_local": True,
+        "timeout": 1.5,
+    },
     "ai": {
         "provider": "deepseek",
-        "deepseek_api_key": "sk-aef10865c1e54bb8b6f54cba1aca27b2",
+        "deepseek_api_key": "",
         "deepseek_model": "deepseek-chat",
         "deepseek_base_url": "https://api.deepseek.com",
         "gemini_api_key": "",
@@ -59,32 +93,59 @@ DEFAULTS = {
 }
 
 
+def _merge(defaults, data):
+    """Рекурсивно дополняет data недостающими ключами из defaults."""
+    if not isinstance(defaults, dict):
+        return data
+    if not isinstance(data, dict):
+        return copy.deepcopy(defaults)
+
+    result = copy.deepcopy(data)
+    for key, value in defaults.items():
+        if key not in result:
+            result[key] = copy.deepcopy(value)
+        else:
+            result[key] = _merge(value, result[key])
+    return result
+
+
 def load():
+    paths.ensure_dirs()
     if not CONFIG_PATH.exists():
         save(DEFAULTS)
-        return DEFAULTS.copy()
+        return copy.deepcopy(DEFAULTS)
+
     try:
-        data = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
-        for section, values in DEFAULTS.items():
-            if section not in data:
-                data[section] = values.copy()
-            else:
-                for k, v in values.items():
-                    data[section].setdefault(k, v)
-        return data
+        raw = CONFIG_PATH.read_text(encoding="utf-8").strip()
+        data = json.loads(raw) if raw else {}
+        merged = _merge(DEFAULTS, data)
     except Exception as e:
-        print(f"[settings] ошибка чтения: {e}")
-        return DEFAULTS.copy()
+        print(f"[settings] ошибка чтения config.json: {e}")
+        return copy.deepcopy(DEFAULTS)
+
+    # Ключ из переменной окружения имеет приоритет и не требует файла.
+    env_key = os.environ.get("DEEPSEEK_API_KEY", "").strip()
+    if env_key and not merged["ai"].get("deepseek_api_key"):
+        merged["ai"]["deepseek_api_key"] = env_key
+
+    return merged
 
 
 def save(data):
+    paths.ensure_dirs()
+    tmp = CONFIG_PATH.with_suffix(".json.tmp")
     try:
-        CONFIG_PATH.write_text(
+        tmp.write_text(
             json.dumps(data, ensure_ascii=False, indent=2),
-            encoding="utf-8"
+            encoding="utf-8",
         )
+        os.replace(tmp, CONFIG_PATH)
     except Exception as e:
-        print(f"[settings] ошибка записи: {e}")
+        print(f"[settings] ошибка записи config.json: {e}")
+        try:
+            tmp.unlink(missing_ok=True)
+        except Exception:
+            pass
 
 
 def get(section, key=None):

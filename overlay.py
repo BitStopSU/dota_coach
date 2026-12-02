@@ -5,6 +5,7 @@ from PyQt5.QtCore import Qt, QTimer
 from PyQt5.QtGui import QFont, QPixmap
 
 import gsi_server
+import remote_client
 import rules
 import dota_images
 import settings
@@ -195,7 +196,9 @@ class Overlay(QWidget):
     #  Обновление подсказок (тик раз в секунду)
     # ─────────────────────────────────────────────────
     def update_tips(self):
-        state = gsi_server.get_state()
+        if not self.isVisible():
+            return
+        state = gsi_server.get_state(max_age=10)
         cfg = settings.load()
         blk = cfg["blocks"]
 
@@ -212,14 +215,39 @@ class Overlay(QWidget):
         minutes = clock // 60
         seconds = clock % 60
 
-        # Заголовок
-        if clock < 0:
-            self.header.setText("🛒 ПРЕ-ГЕЙМ")
-        else:
-            self.header.setText(f"COACH  {minutes:02d}:{seconds:02d}")
+        # Анализ: сервер (если включён) или локальные правила как fallback.
+        result = None
+        response = None
+        self._server_active = False
+        if remote_client.is_remote_enabled():
+            try:
+                response = remote_client.analyze(state)
+                if response.get("ok"):
+                    result = response.get("advice") or {}
+                    self._server_active = True
+            except Exception as e:
+                print(f"[overlay] сервер анализа недоступен: {e}")
+                if not cfg.get("server", {}).get("fallback_local", True):
+                    result = {}
 
-        # Анализ
-        result = rules.analyze_grouped(state)
+        if result is None:
+            result = rules.analyze_grouped(state)
+
+        match_info = None
+        if self._server_active and response:
+            match_info = response.get("match") or {}
+
+        # Заголовок
+        src = " · Pi" if self._server_active else ""
+        if clock < 0:
+            self.header.setText("🛒 ПРЕ-ГЕЙМ" + src)
+        else:
+            self.header.setText(f"COACH  {minutes:02d}:{seconds:02d}" + src)
+
+        if match_info and match_info.get("available"):
+            self.header.setToolTip(match_info.get("summary", "")[:1000])
+        else:
+            self.header.setToolTip("")
 
         # ── Тайминги ──
         self._clear_timings()
