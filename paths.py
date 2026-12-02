@@ -61,6 +61,7 @@ LOGS_DIR = DATA_DIR / "logs"
 IMAGES_DIR = DATA_DIR / "images"
 CACHE_DIR = DATA_DIR / "cache"
 API_CACHE_DB = CACHE_DIR / "api_cache.sqlite3"
+MATCH_HISTORY_DB = DATA_DIR / "match_history.sqlite3"
 PATCH_CACHE_PATH = CACHE_DIR / "current_patch.json"
 LOCK_PATH = DATA_DIR / "dota_coach.lock"
 

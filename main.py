@@ -32,6 +32,7 @@ import steam_setup
 import tts
 from analysis_window import AnalysisWindow
 from kda_window import KDAWindow
+from match_history_window import MatchHistoryWindow
 from menu_window import MenuWindow
 from overlay import create_overlay
 from purchase_window import PurchaseWindow
@@ -172,6 +173,7 @@ def main():
     purchases = PurchaseWindow()
     kda = KDAWindow()
     analysis = AnalysisWindow()
+    match_history_window = MatchHistoryWindow()
 
     for window, key in (
         (overlay, "overlay"),
@@ -187,6 +189,9 @@ def main():
     menu.toggle_overlay.connect(lambda v: overlay.show() if v else overlay.hide())
     menu.toggle_purchase.connect(lambda v: purchases.show() if v else purchases.hide())
     menu.toggle_kda.connect(lambda v: kda.show() if v else kda.hide())
+    menu.open_match_history.connect(
+        lambda: toggle_window(match_history_window)
+    )
 
     menu.resize_overlay.connect(lambda w, h: overlay.resize(w, h))
     menu.resize_purchase.connect(lambda w, h: purchases.resize(w, h))

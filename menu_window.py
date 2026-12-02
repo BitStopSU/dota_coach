@@ -20,6 +20,7 @@ class MenuWindow(QWidget):
     toggle_overlay = pyqtSignal(bool)
     toggle_purchase = pyqtSignal(bool)
     toggle_kda = pyqtSignal(bool)
+    open_match_history = pyqtSignal()
     resize_overlay = pyqtSignal(int, int)
     resize_purchase = pyqtSignal(int, int)
     resize_kda = pyqtSignal(int, int)
@@ -307,6 +308,10 @@ class MenuWindow(QWidget):
         ai_hint.setWordWrap(True)
         ai_hint.setStyleSheet("color: #888; font-size: 9px;")
         ai_layout.addRow(ai_hint)
+
+        btn_match_history = QPushButton("История матчей и разбор реплеев")
+        btn_match_history.clicked.connect(self.open_match_history.emit)
+        ai_layout.addRow(btn_match_history)
 
         ai_group.setLayout(ai_layout)
         root.addWidget(ai_group)

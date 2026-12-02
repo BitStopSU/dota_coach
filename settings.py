@@ -66,6 +66,7 @@ DEFAULTS = {
     "app": {
         "first_run": True,
         "check_patch_on_start": True,
+        "steam_account_id": "",
         # Патч, под который актуальны захардкоженные билды/закупы.
         "data_patch": "7.41f",
         # true — только встроенные справочники и локальный кеш (без сети).

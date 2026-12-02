@@ -10,6 +10,7 @@ import logging
 import threading
 import time
 
+import match_history
 import settings
 
 try:
@@ -53,6 +54,12 @@ if FLASK_OK:
         with _lock:
             _state = data
             _updated_at = time.time()
+        try:
+            match_history.capture_gsi_state(data)
+        except Exception:
+            logging.getLogger(__name__).exception(
+                "Не удалось сохранить локальный снимок матча"
+            )
         return "ok"
 
     @app.route("/health", methods=["GET"])

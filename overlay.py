@@ -1,3 +1,5 @@
+from html import escape
+
 from PyQt5.QtWidgets import (
     QLabel, QWidget, QVBoxLayout, QHBoxLayout, QFrame
 )
@@ -5,6 +7,7 @@ from PyQt5.QtCore import Qt, QTimer
 from PyQt5.QtGui import QFont, QPixmap
 
 import gsi_server
+import event_timers
 import remote_client
 import rules
 import dota_images
@@ -50,6 +53,13 @@ class Overlay(QWidget):
         self.header.setTextFormat(Qt.RichText)
         outer.addWidget(self.header)
 
+        self.draft_label = QLabel("")
+        self.draft_label.setFont(QFont("Consolas", self._font_size))
+        self.draft_label.setStyleSheet("color: #D7BDE2;")
+        self.draft_label.setWordWrap(True)
+        self.draft_label.setTextFormat(Qt.RichText)
+        outer.addWidget(self.draft_label)
+
         # Заголовок блока таймингов
         self.timings_title = QLabel("")
         self.timings_title.setStyleSheet(
@@ -79,6 +89,13 @@ class Overlay(QWidget):
         self.general_label.setTextFormat(Qt.RichText)
         outer.addWidget(self.general_label)
 
+        self.events_label = QLabel("")
+        self.events_label.setFont(QFont("Consolas", self._font_size))
+        self.events_label.setStyleSheet("color: #F9E79F;")
+        self.events_label.setWordWrap(True)
+        self.events_label.setTextFormat(Qt.RichText)
+        outer.addWidget(self.events_label)
+
         outer.addStretch()
 
         # Корневой layout
@@ -97,6 +114,7 @@ class Overlay(QWidget):
         self.timer = QTimer()
         self.timer.timeout.connect(self.update_tips)
         self.timer.start(1000)
+        self._roshan_tracker = event_timers.RoshanTimerTracker()
 
     # ─────────────────────────────────────────────────
     #  Перетаскивание окна
@@ -150,8 +168,10 @@ class Overlay(QWidget):
         self.header.setFont(
             QFont("Consolas", self._font_size + 2, QFont.Bold)
         )
+        self.draft_label.setFont(QFont("Consolas", self._font_size))
         self.threats_label.setFont(QFont("Consolas", self._font_size))
         self.general_label.setFont(QFont("Consolas", self._font_size))
+        self.events_label.setFont(QFont("Consolas", self._font_size))
 
         # Размер окна
         self.resize(ov["width"], ov["height"])
@@ -209,6 +229,9 @@ class Overlay(QWidget):
             self.timings_title.setText("")
             self.threats_label.setText("")
             self.general_label.setText("")
+            self.draft_label.setText("")
+            self.events_label.setText("")
+            self._roshan_tracker.reset()
             return
 
         clock = state.get("map", {}).get("clock_time", 0) or 0
@@ -232,6 +255,16 @@ class Overlay(QWidget):
 
         if result is None:
             result = rules.analyze_grouped(state)
+        draft_advice = result.get("draft")
+        if not isinstance(draft_advice, dict) or not draft_advice.get("available"):
+            draft_advice = rules.get_draft_recommendations(state)
+        self._render_draft(draft_advice)
+        if blk.get("general"):
+            self._render_event_timers(
+                event_timers.get_event_timers(state, self._roshan_tracker)
+            )
+        else:
+            self.events_label.setText("")
 
         match_info = None
         if self._server_active and response:
@@ -301,6 +334,47 @@ class Overlay(QWidget):
                 self.general_label.setText("")
         else:
             self.general_label.setText("")
+
+    def _render_draft(self, advice):
+        if not isinstance(advice, dict) or not advice.get("available"):
+            self.draft_label.setText("")
+            return
+
+        parts = [
+            '<span style="color: #D7BDE2; font-weight: bold;">'
+            "🧠 Рекомендации драфта</span>"
+        ]
+        allies = advice.get("allies") or []
+        enemies = advice.get("enemies") or []
+        if allies or enemies:
+            parts.append(
+                "Союзники: " + (", ".join(escape(str(name)) for name in allies) or "—")
+                + " | Соперники: "
+                + (", ".join(escape(str(name)) for name in enemies) or "—")
+            )
+        message = advice.get("message")
+        if message:
+            parts.append(escape(str(message)))
+
+        for recommendation in advice.get("recommendations", []):
+            name = escape(str(recommendation.get("name") or "Герой"))
+            position = recommendation.get("position_label")
+            role_text = f" — {escape(str(position))}" if position else ""
+            explanation = escape(str(recommendation.get("explanation") or ""))
+            parts.append(f"<b>{name}</b>{role_text}: {explanation}")
+
+        self.draft_label.setText("<br>".join(parts))
+
+    def _render_event_timers(self, timers):
+        if not timers:
+            self.events_label.setText("")
+            return
+        lines = [
+            '<span style="color: #F9E79F; font-weight: bold;">'
+            "⏱ Таймеры карты</span>"
+        ]
+        lines.extend(escape(str(timer.get("text") or "")) for timer in timers)
+        self.events_label.setText("<br>".join(lines))
 
 
 def create_overlay():

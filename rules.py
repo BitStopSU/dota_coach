@@ -2,6 +2,7 @@ import threading
 
 import api_client
 import data_files
+import draft_assistant
 import online_mode
 from starting_items import get_starting_items
 import item_timings
@@ -121,7 +122,8 @@ def get_all_items(state):
 def analyze_grouped(state, side_effects=True):
     """
     Вернуть подсказки, разделённые по категориям:
-    {"timings": [...], "threats": [...], "general": [...], "pre_game": [...]}
+    {"timings": [...], "threats": [...], "general": [...], "pre_game": [...],
+     "draft": {...}}
 
     ``side_effects=False`` используется сервером: озвучка и логи остаются
     на игровом ПК.
@@ -131,6 +133,7 @@ def analyze_grouped(state, side_effects=True):
         "threats": [],
         "general": [],
         "pre_game": [],
+        "draft": draft_assistant.get_recommendations(state),
     }
 
     if not state:
@@ -288,10 +291,6 @@ def analyze_grouped(state, side_effects=True):
         if is_support and not has_ward and 0 <= minutes < 10:
             result["general"].append("Купи варды")
 
-        if 300 <= clock <= 360:
-            result["general"].append("Рошан может появиться")
-            _tts.say("Рошан", key="roshan", cooldown=120)
-
         for tip in result["timings"]:
             if isinstance(tip, dict) and "СЕЙЧАС" in tip.get("text", ""):
                 _tts.say(
@@ -308,10 +307,12 @@ def analyze_grouped(state, side_effects=True):
             result["general"].append("Мало HP, отойди")
         if is_support and not has_ward and 0 <= minutes < 10:
             result["general"].append("Купи варды")
-        if 300 <= clock <= 360:
-            result["general"].append("Рошан может появиться")
-
     return result
+
+
+def get_draft_recommendations(state):
+    """Local draft guidance is available even when the optional server is active."""
+    return draft_assistant.get_recommendations(state)
 
 
 def analyze(state):
