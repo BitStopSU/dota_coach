@@ -3,15 +3,10 @@
 import math
 
 
-TIMING_PATCH = "7.42"
-
-# Liquipedia's current pages list 240 seconds for Bounty and a 7.42 Roshan
-# reduction of one minute per death, down to five minutes.
-# Source pages are linked in README.md.
 _RECURRING_EVENTS = (
-    ("bounty", "Руна богатства", 0, 240),
-    ("power", "Силовая руна", 360, 120),
-    ("shrine", "Святилище мудрости", 420, 420),
+    ("bounty", "Руна богатства", 0, 180, True),
+    ("power", "Силовая руна", 360, 120, False),
+    ("shrine", "Святилище мудрости", 420, 420, False),
 )
 _WATER_RUNES = (120, 240)
 
@@ -119,19 +114,15 @@ def _roshan_state(value):
 
 
 class RoshanTimerTracker:
-    """Estimate a respawn window only after observing a confirmed death."""
+    """Track Roshan state without inventing a respawn time when GSI omits it."""
 
     def __init__(self):
         self._last_clock = None
         self._last_state = None
-        self._death_clock = None
-        self._death_count = 0
 
     def reset(self):
         self._last_clock = None
         self._last_state = None
-        self._death_clock = None
-        self._death_count = 0
 
     def observe(self, state, clock):
         map_data = state.get("map") if isinstance(state, dict) else None
@@ -142,13 +133,8 @@ class RoshanTimerTracker:
             self.reset()
 
         current_state = _roshan_state(map_data.get("roshan_state"))
-        raw_kills = _number(map_data.get("roshan_kill"))
-        kills = int(raw_kills) if raw_kills is not None and raw_kills >= 0 else None
         if current_state == "alive":
             self._last_state = "alive"
-            if kills is not None:
-                self._death_count = max(self._death_count, kills)
-            self._death_clock = None
             self._last_clock = clock
             return {
                 "key": "roshan",
@@ -160,54 +146,18 @@ class RoshanTimerTracker:
             self._last_clock = clock
             return None
 
-        if self._last_state == "alive":
-            self._death_clock = clock
-            self._death_count = (
-                kills if kills is not None and kills > 0
-                else self._death_count + 1
-            )
-        elif kills is not None and kills > self._death_count:
-            self._death_count = kills
-            self._death_clock = clock
-
+        observed_death = self._last_state == "alive"
         self._last_state = "dead"
         self._last_clock = clock
-        if self._death_clock is None or self._death_count <= 0:
-            return {
-                "key": "roshan",
-                "seconds_until": 0,
-                "text": "Рошан убит; время убийства неизвестно, жду таймер GSI.",
-            }
-
-        elapsed = max(0, clock - self._death_clock)
-        reduction = self._death_count * 60
-        earliest = max(5 * 60, 8 * 60 - reduction)
-        guaranteed = max(5 * 60, 11 * 60 - reduction)
-        if elapsed < earliest:
-            remaining_min = earliest - elapsed
-            remaining_max = guaranteed - elapsed
-            seconds_until = remaining_min
-            text = (
-                "Рошан может возродиться через "
-                f"{format_countdown(remaining_min)}–{format_countdown(remaining_max)}"
-                " (оценка по патчу; GSI не передал точный таймер)."
-            )
-        elif elapsed < guaranteed:
-            seconds_until = 0
-            text = (
-                "Рошан может быть уже жив; гарантированное окно "
-                f"закончится через {format_countdown(guaranteed - elapsed)}."
-            )
-        else:
-            seconds_until = 0
-            text = (
-                "Расчётное окно возрождения Рошана прошло; "
-                "проверь фактическое состояние в игре."
-            )
         return {
             "key": "roshan",
-            "seconds_until": seconds_until,
-            "text": text,
+            "seconds_until": 0,
+            "text": (
+                "Рошан убит; точный таймер GSI недоступен, "
+                "время возрождения не оцениваю."
+                if observed_death
+                else "Рошан мёртв; точный таймер GSI недоступен."
+            ),
         }
 
 
@@ -220,14 +170,26 @@ def get_event_timers(state, roshan_tracker=None, limit=7):
     pregame = now < 0
     schedule_now = max(0, now)
     events = []
-    for key, label, first, interval in _RECURRING_EVENTS:
+    for key, label, first, interval, approximate in _RECURRING_EVENTS:
         if pregame and first == 0:
             event_time = 0
             event_now = now
         else:
             event_time = _next_recurring_time(schedule_now, first, interval)
             event_now = schedule_now
-        events.append(_event(key, label, event_time, event_now))
+        events.append(
+            _event(
+                key,
+                label,
+                event_time,
+                event_now,
+                approximate=approximate,
+                note=(
+                    "примерно, расписание может меняться с патчем"
+                    if key == "bounty" else ""
+                ),
+            )
+        )
 
     water_time = _next_water_rune(schedule_now)
     if water_time is not None:

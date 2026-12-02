@@ -19,8 +19,10 @@ from PyQt5.QtWidgets import (
 )
 
 import ai_provider
+import draft_review
 import gsi_server
 import match_history
+import weak_spot_coach
 import online_mode
 import settings
 
@@ -110,6 +112,40 @@ class _AnalyzeMatchThread(QThread):
             self.failed.emit(str(error))
 
 
+class _DraftReviewThread(QThread):
+    done = pyqtSignal(str, str)
+    failed = pyqtSignal(str)
+
+    def __init__(self, account_id, match_id, parent=None):
+        super().__init__(parent)
+        self.account_id = account_id
+        self.match_id = match_id
+
+    def run(self):
+        try:
+            report, meta = draft_review.load_match_draft_review(
+                self.account_id, self.match_id
+            )
+            if meta.get("error"):
+                report += (
+                    "\n\nOpenDota не обновил подробности матча; "
+                    "использованы доступные сохранённые данные."
+                )
+            elif meta.get("stale"):
+                report += (
+                    "\n\nПодробности матча взяты из кеша; актуальность "
+                    "обновления не подтверждена."
+                )
+            elif meta.get("offline"):
+                report += (
+                    "\n\nСеть отключена; использованы доступные локальные "
+                    "и кешированные данные."
+                )
+            self.done.emit(self.match_id, report)
+        except Exception as error:
+            self.failed.emit(str(error))
+
+
 class MatchHistoryWindow(QWidget):
     def __init__(self):
         super().__init__()
@@ -164,6 +200,17 @@ class MatchHistoryWindow(QWidget):
         buttons.addWidget(self.close_button)
         root.addLayout(buttons)
 
+        analysis_tools = QHBoxLayout()
+        self.weak_spot_button = QPushButton("Тренер слабых мест")
+        self.weak_spot_button.clicked.connect(self.review_weak_spots)
+        analysis_tools.addWidget(self.weak_spot_button)
+
+        self.draft_review_button = QPushButton("Оценить драфт матча")
+        self.draft_review_button.setEnabled(False)
+        self.draft_review_button.clicked.connect(self.review_selected_draft)
+        analysis_tools.addWidget(self.draft_review_button)
+        root.addLayout(analysis_tools)
+
         self.matches = QListWidget()
         self.matches.itemSelectionChanged.connect(self._selection_changed)
         self.matches.itemDoubleClicked.connect(lambda _item: self.analyze_selected())
@@ -176,6 +223,7 @@ class MatchHistoryWindow(QWidget):
 
         self._sync_thread = None
         self._analysis_thread = None
+        self._draft_review_thread = None
         self.refresh_matches()
 
     def showEvent(self, event):
@@ -308,10 +356,14 @@ class MatchHistoryWindow(QWidget):
         self.status.setText(f"Сверка не выполнена: {error}. Локальная история сохранена.")
 
     def _selection_changed(self):
-        self.analyze_button.setEnabled(
-            self.matches.currentItem() is not None
-            and not (self._analysis_thread and self._analysis_thread.isRunning())
+        busy = any(
+            thread and thread.isRunning()
+            for thread in (self._analysis_thread, self._draft_review_thread)
         )
+        has_selection = self.matches.currentItem() is not None
+        self.analyze_button.setEnabled(has_selection and not busy)
+        self.draft_review_button.setEnabled(has_selection and not busy)
+        self.weak_spot_button.setEnabled(not busy)
 
     def analyze_selected(self):
         item = self.matches.currentItem()
@@ -329,6 +381,58 @@ class MatchHistoryWindow(QWidget):
         self._analysis_thread.failed.connect(self._analysis_failed)
         self._analysis_thread.finished.connect(self._selection_changed)
         self._analysis_thread.start()
+        self._selection_changed()
+
+    def review_selected_draft(self):
+        item = self.matches.currentItem()
+        account_id = self._account_id()
+        if item is None or account_id is None:
+            return
+        self._save_account_id(account_id)
+        self.analyze_button.setEnabled(False)
+        self.draft_review_button.setEnabled(False)
+        self.sync_button.setEnabled(False)
+        self.status.setText(
+            "Получаю сохранённый состав и исторические матчапы OpenDota…"
+        )
+        self.output.clear()
+        self._draft_review_thread = _DraftReviewThread(
+            account_id, item.data(Qt.UserRole), self
+        )
+        self._draft_review_thread.done.connect(self._draft_review_done)
+        self._draft_review_thread.failed.connect(self._draft_review_failed)
+        self._draft_review_thread.finished.connect(self._selection_changed)
+        self._draft_review_thread.start()
+
+    def review_weak_spots(self):
+        account_id = self._account_id()
+        if account_id is None:
+            self.status.setText(
+                "Укажи account ID/SteamID64 или запусти Dota 2 с включённым GSI."
+            )
+            return
+
+        self.output.setPlainText(
+            weak_spot_coach.analyze_weak_spots(
+                match_history.list_matches(account_id, limit=200),
+                account_id,
+            )
+        )
+        self.status.setText(
+            "Тренер использовал только локально сохранённые данные; "
+            "сетевые запросы не выполнялись."
+        )
+
+    def _draft_review_done(self, match_id, text):
+        self.sync_button.setEnabled(True)
+        self.output.setPlainText(text)
+        self.status.setText(f"Анализ драфта матча #{match_id} готов.")
+        self.refresh_matches()
+
+    def _draft_review_failed(self, error):
+        self.sync_button.setEnabled(True)
+        self.status.setText(f"Не удалось оценить драфт: {error}")
+        self.refresh_matches()
 
     def _analysis_done(self, match_id, text):
         self.sync_button.setEnabled(True)

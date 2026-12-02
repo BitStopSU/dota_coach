@@ -15,7 +15,7 @@ def by_key(timers, key):
 
 
 class EventTimerTests(unittest.TestCase):
-    def test_patch_742_rune_intervals(self):
+    def test_rune_schedule_marks_bounty_cadence_approximate(self):
         at_start = timers_at(0)
         self.assertEqual(by_key(at_start, "bounty")["seconds_until"], 0)
         self.assertEqual(by_key(at_start, "power")["seconds_until"], 360)
@@ -24,12 +24,14 @@ class EventTimerTests(unittest.TestCase):
         self.assertEqual(by_key(at_start, "bounty")["label"], "Руна богатства")
 
         at_three_minutes = timers_at(180)
-        self.assertEqual(by_key(at_three_minutes, "bounty")["seconds_until"], 60)
+        self.assertEqual(by_key(at_three_minutes, "bounty")["seconds_until"], 0)
+        self.assertTrue(by_key(at_three_minutes, "bounty")["approximate"])
+        self.assertIn("может меняться с патчем", by_key(at_three_minutes, "bounty")["text"])
         at_four_minutes = timers_at(240)
-        self.assertEqual(by_key(at_four_minutes, "bounty")["seconds_until"], 0)
+        self.assertEqual(by_key(at_four_minutes, "bounty")["seconds_until"], 120)
 
         after_bounty = timers_at(241)
-        self.assertEqual(by_key(after_bounty, "bounty")["seconds_until"], 239)
+        self.assertEqual(by_key(after_bounty, "bounty")["seconds_until"], 119)
         self.assertNotIn("water", {timer["key"] for timer in after_bounty})
         self.assertNotIn("wisdom", {timer["key"] for timer in after_bounty})
 
@@ -91,25 +93,20 @@ class EventTimerTests(unittest.TestCase):
         self.assertFalse(roshan["approximate"])
         self.assertIn("таймер GSI", roshan["text"])
 
-    def test_roshan_estimate_requires_observed_alive_to_dead_transition(self):
+    def test_roshan_without_gsi_timer_is_never_estimated(self):
         tracker = event_timers.RoshanTimerTracker()
         tracker.observe({"map": {"roshan_state": "alive"}}, 600)
         result = tracker.observe({"map": {"roshan_state": "dead"}}, 601)
-        self.assertIn("7:00–10:00", result["text"])
-        self.assertIn("оценка по патчу", result["text"])
+        self.assertIn("точный таймер GSI недоступен", result["text"])
+        self.assertIn("не оцениваю", result["text"])
 
         unobserved = event_timers.RoshanTimerTracker().observe(
             {"map": {"roshan_state": "dead"}}, 900
         )
-        self.assertIn("время убийства неизвестно", unobserved["text"])
+        self.assertIn("точный таймер GSI недоступен", unobserved["text"])
 
-    def test_roshan_respawn_range_decreases_per_death_in_patch_742(self):
-        for kills, expected in (
-            (1, "7:00–10:00"),
-            (2, "6:00–9:00"),
-            (5, "5:00–6:00"),
-            (6, "5:00–5:00"),
-        ):
+    def test_roshan_kill_count_never_creates_an_unsupported_estimate(self):
+        for kills in (1, 2, 5, 6):
             with self.subTest(kills=kills):
                 tracker = event_timers.RoshanTimerTracker()
                 tracker.observe({"map": {"roshan_state": "alive"}}, 600)
@@ -120,7 +117,8 @@ class EventTimerTests(unittest.TestCase):
                     }},
                     601,
                 )
-                self.assertIn(expected, result["text"])
+                self.assertIn("не оцениваю", result["text"])
+                self.assertNotIn("7:00", result["text"])
 
 
 if __name__ == "__main__":

@@ -21,6 +21,7 @@ class MenuWindow(QWidget):
     toggle_purchase = pyqtSignal(bool)
     toggle_kda = pyqtSignal(bool)
     open_match_history = pyqtSignal()
+    open_autoexec_generator = pyqtSignal()
     resize_overlay = pyqtSignal(int, int)
     resize_purchase = pyqtSignal(int, int)
     resize_kda = pyqtSignal(int, int)
@@ -288,6 +289,10 @@ class MenuWindow(QWidget):
         )
         self.cb_offline.setChecked(bool(cfg.get("app", {}).get("offline", False)))
         game_layout.addWidget(self.cb_offline)
+
+        btn_autoexec = QPushButton("Собрать autoexec.cfg…")
+        btn_autoexec.clicked.connect(self.open_autoexec_generator.emit)
+        game_layout.addWidget(btn_autoexec)
 
         game_group.setLayout(game_layout)
         root.addWidget(game_group)

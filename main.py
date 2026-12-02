@@ -31,6 +31,7 @@ import settings
 import steam_setup
 import tts
 from analysis_window import AnalysisWindow
+from autoexec_window import AutoexecWindow
 from kda_window import KDAWindow
 from match_history_window import MatchHistoryWindow
 from menu_window import MenuWindow
@@ -174,6 +175,7 @@ def main():
     kda = KDAWindow()
     analysis = AnalysisWindow()
     match_history_window = MatchHistoryWindow()
+    autoexec_window = AutoexecWindow()
 
     for window, key in (
         (overlay, "overlay"),
@@ -191,6 +193,9 @@ def main():
     menu.toggle_kda.connect(lambda v: kda.show() if v else kda.hide())
     menu.open_match_history.connect(
         lambda: toggle_window(match_history_window)
+    )
+    menu.open_autoexec_generator.connect(
+        lambda: toggle_window(autoexec_window)
     )
 
     menu.resize_overlay.connect(lambda w, h: overlay.resize(w, h))
